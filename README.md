@@ -116,9 +116,31 @@ this repo as a subject. In the app:
 > `repo:terramantle/state-sample-mono-repo`
 
 The workflow requests an OIDC JWT (`permissions: id-token: write`) with audience
-`https://registry.terramantle.dev` and presents it to the `http` backend as
-`TF_HTTP_PASSWORD`. Terraform sends it as HTTP Basic auth; the backend reads only
-the password, so the `terramantle-bot` username is cosmetic.
+`https://registry.terramantle.dev` and presents it to the `http` backend over
+plain **HTTP Basic**: the username is fixed in the generated `_backend.tf`
+(`terramantle-bot`, ignored by the backend) and the JWT travels in the password
+via `TF_HTTP_PASSWORD`. The Terramantle backend inspects the token's issuer and
+routes a GitHub OIDC token to its VCS trust path even when it arrives via Basic,
+so no Bearer header or `-backend-config` is needed.
+
+The same token is also set as `TF_TOKEN_registry_terramantle_dev`, which OpenTofu
+sends as a Bearer credential to `registry.terramantle.dev` - this authenticates
+the **module download** from the registry (a separate request from the state
+backend, using OpenTofu's native registry protocol). The token is masked in logs.
+
+### Local testing (HTTP Basic)
+
+Run a stack by hand with the same Basic auth. Use either a GitHub OIDC token or a
+personal Terramantle (Zitadel) token from the app's backend snippet:
+
+```bash
+export TF_HTTP_USERNAME=terramantle-bot
+export TF_HTTP_PASSWORD=<a Terramantle access token>          # expires; re-fetch as needed
+export TF_TOKEN_registry_terramantle_dev=$TF_HTTP_PASSWORD    # for the module download
+cd stacks/<stack>
+tofu init      # OpenTofu fills username/password from the env
+tofu plan
+```
 
 The OIDC token is short-lived. These stacks apply in seconds so it never
 matters, but for long real-world applies the token can expire mid-apply (after
@@ -147,9 +169,11 @@ The next apply of that stack then fails with `Error acquiring the state lock`,
 which prints the lock ID. Clear it with:
 
 ```bash
-# from the stack dir, with TF_HTTP_PASSWORD set to a valid token
+# from the stack dir, with Basic auth env vars set
 cd stacks/<stack>
-TF_HTTP_PASSWORD=$TOKEN tofu force-unlock <LOCK_ID>
+export TF_HTTP_USERNAME=terramantle-bot TF_HTTP_PASSWORD=<a token>
+tofu init
+tofu force-unlock <LOCK_ID>
 ```
 
 or use the Terramantle UI / force-unlock API for the affected workspace

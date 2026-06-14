@@ -34,9 +34,13 @@ globals {
 # backend pointing at the stack's own Terramantle workspace.
 #
 #   address / lock_address / unlock_address  -> /state/<org>/<workspace>(.lock)
-#   username  -> "terramantle-bot" (ignored by the worker; present for clarity)
-#   password  -> supplied at runtime via TF_HTTP_PASSWORD (the OIDC JWT). Never
-#                committed; the CI workflow injects it.
+#
+# AUTH (HTTP Basic): the token travels in the PASSWORD. `username` is fixed here
+# (the backend ignores its value); the password is supplied at runtime via
+# TF_HTTP_PASSWORD and is never committed. The Terramantle backend accepts both
+# a Zitadel token (local use) and a GitHub Actions OIDC token (CI) in that
+# password - it inspects the token's issuer and routes OIDC tokens to the VCS
+# trust path even when they arrive as Basic. See .github/workflows/*.yml.
 generate_hcl "_backend.tf" {
   content {
     terraform {

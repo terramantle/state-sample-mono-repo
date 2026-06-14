@@ -43,8 +43,11 @@ jobs:
 
       - name: Plan every stack
         env:
+          # HTTP Basic: OIDC token in the password (username fixed in _backend.tf).
           TF_HTTP_USERNAME: terramantle-bot
           TF_HTTP_PASSWORD: ${{ steps.oidc.outputs.token }}
+          # Bearer for the registry module download.
+          TF_TOKEN_registry_terramantle_dev: ${{ steps.oidc.outputs.token }}
         run: |
           terramate run -- tofu init -input=false
           terramate run -- tofu plan -input=false -lock=false

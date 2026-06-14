@@ -6,7 +6,10 @@ name: plan
 #
 # Auth is GitHub OIDC - no stored secrets. The org must trust this repo under
 # VCS Trust (subject: repo:terramantle/state-sample-mono-repo). The OIDC JWT is
-# presented to the HTTP backend as TF_HTTP_PASSWORD (the username is ignored).
+# presented to the HTTP backend as TF_HTTP_PASSWORD (HTTP Basic; the username is
+# fixed in the backend and ignored). The same token is set as
+# TF_TOKEN_registry_terramantle_dev so the module download from the registry is
+# authenticated too.
 
 on:
   pull_request:
@@ -52,10 +55,15 @@ jobs:
 
       - name: Plan changed stacks
         env:
-          # The HTTP backend reads these for auth. Username is ignored by the
-          # worker; the JWT travels in the password.
+          # HTTP Basic for the state backend: username is fixed in the generated
+          # _backend.tf; the OIDC JWT travels in the password. The backend reads
+          # the token's issuer and routes a GitHub OIDC token to the VCS trust
+          # path even via Basic.
           TF_HTTP_USERNAME: terramantle-bot
           TF_HTTP_PASSWORD: ${{ steps.oidc.outputs.token }}
+          # Bearer auth for the module download from the registry (OpenTofu sends
+          # TF_TOKEN_<host> as Bearer to that host only).
+          TF_TOKEN_registry_terramantle_dev: ${{ steps.oidc.outputs.token }}
         run: |
           terramate run --changed -- tofu init -input=false
           # -lock=false is safe and correct HERE because a plan is read-only: a
