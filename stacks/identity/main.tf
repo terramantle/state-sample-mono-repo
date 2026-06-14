@@ -8,7 +8,6 @@
 module "this" {
   source  = "registry.terramantle.dev/acme-demo/tls-keypair/tls"
   version = "~> 1.0"
-
   algorithm   = "ED25519"
   common_name = "identity.state-sample.terramantle.dev"
 }

@@ -11,7 +11,6 @@ module "this" {
   word_length = 3
 }
 
-
 output "unique_name" {
   description = "The generated pet name with a random suffix"
   value       = module.this.unique_name
