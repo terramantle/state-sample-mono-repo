@@ -1,5 +1,9 @@
+# Terramate note: the generated per-stack _backend.tf files ARE committed (so
+# CI `tofu init` works without a pre-step). Do not add them here.
+
 # Local .terraform directories
 .terraform/
+.terraform.lock.hcl
 
 # .tfstate files
 *.tfstate

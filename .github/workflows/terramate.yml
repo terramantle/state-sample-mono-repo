@@ -1,0 +1,50 @@
+name: terramate
+
+# A minimal, self-contained Terramate example - the simplest possible workflow
+# that lists every stack and runs `tofu plan` across all of them. It is the
+# "read this first" version of the real pipeline (plan.yml / apply.yml), which
+# add change detection, OIDC, and locking. Trigger it from the Actions tab.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write   # the http backend still needs a token to read state
+
+env:
+  TM_REGISTRY: https://registry.terramantle.dev
+
+jobs:
+  terramate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: 1.9.0
+          tofu_wrapper: false
+
+      - uses: terramate-io/terramate-action@v2
+
+      - name: List stacks
+        run: terramate list
+
+      - name: Get OIDC token for the state backend
+        id: oidc
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const token = await core.getIDToken(process.env.TM_REGISTRY)
+            core.setSecret(token)
+            core.setOutput('token', token)
+
+      - name: Plan every stack
+        env:
+          TF_HTTP_USERNAME: terramantle-bot
+          TF_HTTP_PASSWORD: ${{ steps.oidc.outputs.token }}
+        run: |
+          terramate run -- tofu init -input=false
+          terramate run -- tofu plan -input=false -lock=false

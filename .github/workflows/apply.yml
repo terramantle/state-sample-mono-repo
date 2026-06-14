@@ -1,0 +1,91 @@
+name: apply
+
+# Apply on push to main. Terramate change-detection runs `tofu apply` only in
+# the stacks whose files changed in the merge, pushing a new state serial to
+# each stack's Terramantle workspace. Each push triggers an async state scan
+# (trufflehog / checkov / trivy / endpoint + port scan).
+#
+# FIRST RUN / BOOTSTRAP: on a brand-new repo there is no prior commit to diff
+# against, so `--changed` can apply nothing (a silent no-op - no state gets
+# created). Run this workflow once via the Actions tab with "all_stacks: true"
+# to apply every stack and initialise state. Thereafter pushes apply only what
+# changed.
+#
+# Auth is GitHub OIDC - no stored secrets. The org must trust this repo under
+# VCS Trust (subject: repo:terramantle/state-sample-mono-repo). The OIDC JWT is
+# presented to the HTTP backend as TF_HTTP_PASSWORD (the username is ignored).
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      all_stacks:
+        description: Apply ALL stacks (use for the first bootstrap apply)
+        type: boolean
+        default: false
+
+# Never cancel an apply mid-flight; a half-applied stack would leave a stale
+# lock on the backend. See README "Recovering a stuck lock" if a runner is
+# nonetheless hard-killed (OOM / infra cancel / timeout).
+concurrency:
+  group: apply-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write  # mint the OIDC token for the state backend
+
+env:
+  TM_ORG: acme-demo
+  TM_REGISTRY: https://registry.terramantle.dev
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15   # fail fast; a hung apply must not hold a lock for 6h
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # Terramate change detection needs full history
+
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: 1.9.0   # pin so the sample does not drift on a future release
+          tofu_wrapper: false
+
+      - uses: terramate-io/terramate-action@v2
+
+      - name: Check generated code is up to date
+        run: terramate generate --detailed-exit-code
+
+      # Select --changed for normal pushes, or all stacks for a manual bootstrap.
+      - name: Resolve stack scope
+        id: scope
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.all_stacks }}" = "true" ]; then
+            echo "flag=" >> "$GITHUB_OUTPUT"   # no --changed: every stack
+          else
+            echo "flag=--changed" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Mint the token immediately before the apply so its short TTL is not eaten
+      # by provider/module downloads on a cold runner.
+      - name: Get GitHub Actions OIDC token
+        id: oidc
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const token = await core.getIDToken(process.env.TM_REGISTRY)
+            core.setSecret(token)
+            core.setOutput('token', token)
+
+      - name: Apply stacks
+        env:
+          TF_HTTP_USERNAME: terramantle-bot
+          TF_HTTP_PASSWORD: ${{ steps.oidc.outputs.token }}
+          SCOPE: ${{ steps.scope.outputs.flag }}
+        run: |
+          terramate run $SCOPE -- tofu init -input=false
+          # NEVER add -lock=false here: apply must take the state lock.
+          terramate run $SCOPE -- tofu apply -input=false -auto-approve

@@ -1,0 +1,64 @@
+name: plan
+
+# Advisory plan on pull requests. Terramate change-detection runs `tofu plan`
+# only in the stacks whose files changed in the PR, against this repo's
+# Terramantle state backend.
+#
+# Auth is GitHub OIDC - no stored secrets. The org must trust this repo under
+# VCS Trust (subject: repo:terramantle/state-sample-mono-repo). The OIDC JWT is
+# presented to the HTTP backend as TF_HTTP_PASSWORD (the username is ignored).
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read   # read-only; this job never pushes
+  id-token: write  # mint the OIDC token for the state backend
+
+env:
+  TM_ORG: acme-demo
+  TM_REGISTRY: https://registry.terramantle.dev
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10   # fail fast; a hung plan should not sit for 6h
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # Terramate change detection needs full history
+
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: 1.9.0   # pin so the sample does not drift on a future release
+          tofu_wrapper: false   # let terramate invoke tofu directly
+
+      - uses: terramate-io/terramate-action@v2
+
+      # Fail fast if a committed _backend.tf drifted from terramate.tm.hcl.
+      - name: Check generated code is up to date
+        run: terramate generate --detailed-exit-code
+
+      # GitHub OIDC token -> bearer for the state backend. No stored secrets.
+      - name: Get GitHub Actions OIDC token
+        id: oidc
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const token = await core.getIDToken(process.env.TM_REGISTRY)
+            core.setSecret(token)
+            core.setOutput('token', token)
+
+      - name: Plan changed stacks
+        env:
+          # The HTTP backend reads these for auth. Username is ignored by the
+          # worker; the JWT travels in the password.
+          TF_HTTP_USERNAME: terramantle-bot
+          TF_HTTP_PASSWORD: ${{ steps.oidc.outputs.token }}
+        run: |
+          terramate run --changed -- tofu init -input=false
+          # -lock=false is safe and correct HERE because a plan is read-only: a
+          # PR plan must never take a write lock that could contend with a live
+          # apply or strand a lock. NEVER copy -lock=false onto `tofu apply`.
+          terramate run --changed -- tofu plan -input=false -lock=false
