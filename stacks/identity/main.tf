@@ -13,7 +13,6 @@ module "this" {
   common_name = "identity.state-sample.terramantle.dev"
 }
 
-
 output "public_key_openssh" {
   description = "OpenSSH public key (safe to expose)"
   value       = module.this.public_key_openssh
