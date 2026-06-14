@@ -7,7 +7,6 @@
 module "this" {
   source  = "registry.terramantle.dev/acme-demo/random-pet/random"
   version = "~> 1.0"
-
   prefix      = "demo"
   word_length = 3
 }
