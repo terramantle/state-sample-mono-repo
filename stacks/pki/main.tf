@@ -20,6 +20,7 @@ output "root_cert_pem" {
   value       = module.this.root_cert_pem
 }
 
+
 output "ca_bundle_pem" {
   description = "Issuing -> intermediate -> root CA chain"
   value       = module.this.ca_bundle_pem
@@ -29,3 +30,5 @@ output "full_chain_pem" {
   description = "Leaf certificate followed by the full CA chain"
   value       = module.this.full_chain_pem
 }
+
+

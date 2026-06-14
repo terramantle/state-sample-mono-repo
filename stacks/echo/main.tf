@@ -17,6 +17,7 @@ output "status_code" {
   value       = module.this.status_code
 }
 
+
 # Sensitive: the response body (your egress IP) lands in state on purpose for
 # the scanner to find. Do NOT also dump it into the public CI apply log.
 output "response_body" {
