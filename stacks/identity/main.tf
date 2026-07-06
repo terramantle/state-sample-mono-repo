@@ -17,6 +17,7 @@ output "public_key_openssh" {
   value       = module.this.public_key_openssh
 }
 
+
 output "cert_pem" {
   description = "Self-signed certificate"
   value       = module.this.cert_pem

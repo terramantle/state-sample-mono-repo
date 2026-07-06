@@ -16,6 +16,7 @@ module "this" {
   }
 }
 
+
 output "release_id" {
   description = "The random release id embedded in the manifest"
   value       = module.this.release_id
