@@ -8,7 +8,7 @@
 module "this" {
   source  = "registry.terramantle.dev/acme-demo/http-echo/http"
   version = "~> 1.0"
-  url = "https://httpbin.org/ip"
+  url     = "https://httpbin.org/ip"
 }
 
 output "status_code" {

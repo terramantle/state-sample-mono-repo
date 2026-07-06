@@ -6,8 +6,8 @@
 # the state scanner to walk.
 
 module "this" {
-  source  = "registry.terramantle.dev/acme-demo/local-manifest/local"
-  version = "~> 1.0"
+  source      = "registry.terramantle.dev/acme-demo/local-manifest/local"
+  version     = "~> 1.0"
   app_name    = "state-sample"
   environment = "sandbox"
   metadata = {

@@ -99,3 +99,15 @@ jobs:
           terramate run $SCOPE -- tofu init -input=false
           # NEVER add -lock=false here: apply must take the state lock.
           terramate run $SCOPE -- tofu apply -input=false -auto-approve
+          # Upload each stack's provider lock file to its own workspace so
+          # consumers can reproduce the exact provider versions. The workspace
+          # URL is read from the stack's generated _backend.tf address, so it
+          # can never drift from the backend the apply above just wrote to.
+          terramate run $SCOPE -- bash -c '
+            [ -f .terraform.lock.hcl ] || { echo "no .terraform.lock.hcl, skipping"; exit 0; }
+            addr=$(grep -oP "^\s*address\s*=\s*\"\K[^\"]+" _backend.tf)
+            curl --fail -X PUT \
+              -u "$TF_HTTP_USERNAME:$TF_HTTP_PASSWORD" \
+              "$addr/.terraform.lock.hcl" \
+              --data-binary @.terraform.lock.hcl
+          '
