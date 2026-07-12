@@ -34,3 +34,12 @@ output "cert_pem" {
   value       = module.this.cert_pem
 }
 
+
+output "one_week_from_now" {
+  value = time_offset.example.rfc3339
+}
+
+
+resource "time_offset" "example" {
+  offset_days = 7
+}

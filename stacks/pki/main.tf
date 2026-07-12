@@ -45,4 +45,13 @@ output "full_chain_pem" {
   value       = module.this.full_chain_pem
 }
 
+output "one_week_from_now" {
+  value = time_offset.example.rfc3339
+}
+
+
+resource "time_offset" "example" {
+  offset_days = 7
+}
+
 

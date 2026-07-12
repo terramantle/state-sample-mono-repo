@@ -33,3 +33,12 @@ output "release_id" {
   description = "The random release id embedded in the manifest"
   value       = module.this.release_id
 }
+
+output "one_week_from_now" {
+  value = time_offset.example.rfc3339
+}
+
+
+resource "time_offset" "example" {
+  offset_days = 7
+}
