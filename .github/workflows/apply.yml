@@ -22,10 +22,10 @@ on:
   push:
     branches: [main]
   # Continuously re-apply every 6h so state serials keep advancing and the app's
-  # dashboards/KPIs have fresh data between commits. The echo stack rotates its
-  # httpbin status code per run (see "Compute rotating echo status"), which is
-  # what actually changes state on a bare re-run. Gated by the CRON_ENABLED repo
-  # variable so the loop can be paused without a commit (see the job `if:`).
+  # dashboards/KPIs have fresh data between commits. Every stack (echo included)
+  # folds a per-run nonce into an identity-bearing input, so its state changes on
+  # a bare re-run with no commit. Gated by the CRON_ENABLED repo variable so the
+  # loop can be paused without a commit (see the job `if:`).
   schedule:
     - cron: "0/10 * * * *"
   workflow_dispatch:
@@ -85,19 +85,15 @@ jobs:
             echo "flag=--changed" >> "$GITHUB_OUTPUT"
           fi
 
-      # Per-run values that force every stack's state to change so all five
-      # workspaces churn on each scheduled apply (not just echo):
-      #   status - echo rotates its httpbin code 200/400/500 (data.http.echo).
-      #   nonce  - run_id folded into each other stack's identity-bearing input
-      #            (greeting prefix, manifest metadata, identity/pki cert subject)
-      #            so the underlying resource regenerates. Each stack defaults the
-      #            var to empty, so a local/manual `tofu` run is unchanged.
+      # Per-run nonce that forces every stack's state to change so all five
+      # workspaces churn on each scheduled apply. The run_id is folded into each
+      # stack's identity-bearing input (echo's fetched URL, greeting prefix,
+      # manifest metadata, identity/pki cert subject) so the underlying resource
+      # regenerates. Each stack defaults the var to empty, so a local/manual
+      # `tofu` run is unchanged.
       - name: Compute per-run churn values
         id: churn
         run: |
-          CODES=(200 400 500)
-          idx=$(( ${{ github.run_number }} % 3 ))
-          echo "status=${CODES[$idx]}" >> "$GITHUB_OUTPUT"
           echo "nonce=r${{ github.run_id }}" >> "$GITHUB_OUTPUT"
 
       # Mint the token immediately before the apply so its short TTL is not eaten
@@ -123,9 +119,7 @@ jobs:
           # TF_TOKEN_<host> as Bearer to that host only).
           TF_TOKEN_registry_terramantle_dev: ${{ steps.oidc.outputs.token }}
           SCOPE: ${{ steps.scope.outputs.flag }}
-          # Rotated per run; consumed only by stacks/echo (var.echo_status).
-          TF_VAR_echo_status: ${{ steps.churn.outputs.status }}
-          # Per-run nonce; every other stack reads var.nonce to churn its state.
+          # Per-run nonce; every stack reads var.nonce to churn its state.
           TF_VAR_nonce: ${{ steps.churn.outputs.nonce }}
         run: |
           terramate run $SCOPE -- tofu init -input=false
