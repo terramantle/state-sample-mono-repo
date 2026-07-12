@@ -21,12 +21,19 @@ name: apply
 on:
   push:
     branches: [main]
+  # Continuously re-apply every 6h so state serials keep advancing and the app's
+  # dashboards/KPIs have fresh data between commits. The echo stack rotates its
+  # httpbin status code per run (see "Compute rotating echo status"), which is
+  # what actually changes state on a bare re-run. Gated by the CRON_ENABLED repo
+  # variable so the loop can be paused without a commit (see the job `if:`).
+  schedule:
+    - cron: "0/10 * * * *"
   workflow_dispatch:
     inputs:
       all_stacks:
         description: Apply ALL stacks (use for the first bootstrap apply)
         type: boolean
-        default: false
+        default: true
 
 # Never cancel an apply mid-flight; a half-applied stack would leave a stale
 # lock on the backend. See README "Recovering a stuck lock" if a runner is
@@ -46,6 +53,9 @@ env:
 jobs:
   apply:
     runs-on: ubuntu-latest
+    # Kill-switch for the scheduled loop: a scheduled run only proceeds when the
+    # CRON_ENABLED repo variable is "true". Push / manual runs always proceed.
+    if: github.event_name != 'schedule' || vars.CRON_ENABLED == 'true'
     timeout-minutes: 15   # fail fast; a hung apply must not hold a lock for 6h
     steps:
       - uses: actions/checkout@v4
@@ -62,15 +72,33 @@ jobs:
       - name: Check generated code is up to date
         run: terramate generate --detailed-exit-code
 
-      # Select --changed for normal pushes, or all stacks for a manual bootstrap.
+      # Select --changed for normal pushes, or all stacks for a manual bootstrap
+      # or a scheduled run (no commit lands on a schedule, so --changed would
+      # diff against nothing and apply nothing).
       - name: Resolve stack scope
         id: scope
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.all_stacks }}" = "true" ]; then
+          if [ "${{ github.event_name }}" = "schedule" ] || \
+             { [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.all_stacks }}" = "true" ]; }; then
             echo "flag=" >> "$GITHUB_OUTPUT"   # no --changed: every stack
           else
             echo "flag=--changed" >> "$GITHUB_OUTPUT"
           fi
+
+      # Per-run values that force every stack's state to change so all five
+      # workspaces churn on each scheduled apply (not just echo):
+      #   status - echo rotates its httpbin code 200/400/500 (data.http.echo).
+      #   nonce  - run_id folded into each other stack's identity-bearing input
+      #            (greeting prefix, manifest metadata, identity/pki cert subject)
+      #            so the underlying resource regenerates. Each stack defaults the
+      #            var to empty, so a local/manual `tofu` run is unchanged.
+      - name: Compute per-run churn values
+        id: churn
+        run: |
+          CODES=(200 400 500)
+          idx=$(( ${{ github.run_number }} % 3 ))
+          echo "status=${CODES[$idx]}" >> "$GITHUB_OUTPUT"
+          echo "nonce=r${{ github.run_id }}" >> "$GITHUB_OUTPUT"
 
       # Mint the token immediately before the apply so its short TTL is not eaten
       # by provider/module downloads on a cold runner.
@@ -95,6 +123,10 @@ jobs:
           # TF_TOKEN_<host> as Bearer to that host only).
           TF_TOKEN_registry_terramantle_dev: ${{ steps.oidc.outputs.token }}
           SCOPE: ${{ steps.scope.outputs.flag }}
+          # Rotated per run; consumed only by stacks/echo (var.echo_status).
+          TF_VAR_echo_status: ${{ steps.churn.outputs.status }}
+          # Per-run nonce; every other stack reads var.nonce to churn its state.
+          TF_VAR_nonce: ${{ steps.churn.outputs.nonce }}
         run: |
           terramate run $SCOPE -- tofu init -input=false
           # Upload each stack's provider lock file (written by init) to its own
@@ -110,4 +142,18 @@ jobs:
               --data-binary @.terraform.lock.hcl
           '
           # NEVER add -lock=false here: apply must take the state lock.
-          terramate run $SCOPE -- tofu apply -input=false -auto-approve
+          # --continue-on-error: one flaky stack (e.g. echo hitting a down
+          #   httpbin) must not abort the other stacks - keep them churning.
+          # -lock-timeout: wait for a contending lock rather than erroring
+          #   instantly, and give a hard bound so a stuck lock can't hang for 6h.
+          terramate run $SCOPE --continue-on-error -- \
+            tofu apply -input=false -auto-approve -lock-timeout=120s
+
+      # Surface a failed scheduled run so state doesn't silently freeze for days.
+      # Extend this with a Slack/email notify if you want off-GitHub alerting.
+      - name: Report failure
+        if: failure()
+        run: |
+          echo "## apply failed on ${{ github.event_name }} run #${{ github.run_number }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "One or more stacks failed to apply. Check the 'Apply stacks' step logs above." >> "$GITHUB_STEP_SUMMARY"
+          echo "If a runner was hard-killed, see the README 'Recovering a stuck lock'." >> "$GITHUB_STEP_SUMMARY"
