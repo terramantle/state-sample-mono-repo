@@ -27,7 +27,7 @@ on:
   # a bare re-run with no commit. Gated by the CRON_ENABLED repo variable so the
   # loop can be paused without a commit (see the job `if:`).
   schedule:
-    - cron: "0/10 * * * *"
+    - cron: "0 6 * * *"
   workflow_dispatch:
     inputs:
       all_stacks:
