@@ -24,10 +24,11 @@ discovery {
 # editing terramate.tm.hcl and commit the result — CI fails on drift.
 terramate {
   version        = "0.17.3"
-  # Optional prefix on each stack's workspace, so a shared org can tell one
-  # repo's workspaces from another's: "state-sample-" binds the `network` stack
-  # to the `state-sample-network` workspace. Omit for the bare stack name.
-  # workspace_prefix = "my-repo-"
+  # An extra prefix is available (workspace_prefix) but redundant here: the
+  # repo slug below already namespaces every workspace.
+  # The repo slug folded into every workspace name, so two repos in one org
+  # cannot collide on a stack called `network`.
+  repo             = "state-sample-mono-repo"
 }
 
 ci {
