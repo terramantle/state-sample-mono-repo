@@ -3,7 +3,11 @@
 
 # Local .terraform directories
 .terraform/
-.terraform.lock.hcl
+
+# NOTE: .terraform.lock.hcl is deliberately NOT ignored. The provider lock file
+# is meant to be committed — it is what makes `tofu init` select the same
+# provider versions in CI that you used locally, and `terramantle state publish`
+# only publishes a workspace that has one committed.
 
 # .tfstate files
 *.tfstate
@@ -49,3 +53,8 @@ terraform.rc
 .vscode/private-folder-alias.json
 
 .github.old
+
+# terramantle
+tfplan
+tfplan.sha
+.terramantle-ci/
