@@ -27,7 +27,7 @@ terramate {
   # Optional prefix on each stack's workspace, so a shared org can tell one
   # repo's workspaces from another's: "state-sample-" binds the `network` stack
   # to the `state-sample-network` workspace. Omit for the bare stack name.
-  workspace_prefix = "state-sample-"
+  # workspace_prefix = "my-repo-"
 }
 
 ci {
