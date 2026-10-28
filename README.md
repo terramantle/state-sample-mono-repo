@@ -6,7 +6,6 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 [![Status: sample](https://img.shields.io/badge/status-sample-purple.svg)](#-this-is-a-sample-repository)
-[![plan](https://github.com/terramantle/state-sample-mono-repo/actions/workflows/plan.yml/badge.svg)](https://github.com/terramantle/state-sample-mono-repo/actions/workflows/plan.yml)
 
 </div>
 
@@ -15,63 +14,67 @@
 > ### 🧪 This is a sample repository
 >
 > **state-sample-mono-repo is an example/experimental repo for demonstration and
-> learning** — the repo to copy from when you want to see multiple Terraform/OpenTofu
-> stacks storing their state in Terramantle. It is wired to Terramantle (itself an
-> experiment) over VCS Trust and writes into the Terramantle **Demo Org**. It is
-> **not production infrastructure**, carries **no support or stability guarantees**,
-> and is provided **as-is** (see [License](#license)). Don't `tofu apply` it against
-> real cloud accounts expecting anything — the stacks deliberately consume
-> **cloud-free** modules so they apply in seconds with no cloud credentials.
+> learning** — the repo to copy from when you want to see multiple OpenTofu
+> stacks storing their state in Terramantle. It is wired to Terramantle (itself
+> an experiment) over VCS Trust and writes into the Terramantle **Demo Org**. It
+> is **not production infrastructure**, carries **no support or stability
+> guarantees**, and is provided **as-is** (see [License](#license)).
+>
+> Nothing here touches a real cloud account. Every stack talks to
+> [LocalStack](https://localstack.cloud) on `localhost:4566` with dead
+> credentials, so `tofu apply` produces a realistic AWS-shaped state file
+> without an AWS bill.
 
 ## What's inside
 
 Each `stacks/<name>` is **one Terramate stack = one Terramantle workspace = one
 independently versioned, scanned state**. There is no shared "big state": change
-one stack and only that stack re-applies, writing a new serial to only its
-workspace (`state-sample-<name>`).
+one stack and only that stack re-plans, writing a new serial to only its
+workspace.
 
-Every stack pulls one cloud-free module from the registry. Three stacks
-(`identity`, `echo`, `pki`) are deliberately "interesting" so you can watch
-state-scanning surface a secret, an exposed endpoint, and a whole CA key
-hierarchy in the Terramantle UI.
+The stacks are not a product. They are **fixtures for Terramantle's state
+scanner** — realistic AWS topologies chosen so that each one exercises a
+different extraction path, with a deliberate positive and negative control at
+either end.
 
-| Stack      | Module source                                             | What it demonstrates                                  |
-| ---------- | --------------------------------------------------------- | ----------------------------------------------------- |
-| `greeting` | `registry.terramantle.dev/acme-demo/random-pet/random`    | clean baseline state (`random-pet` unique name)       |
-| `identity` | `registry.terramantle.dev/acme-demo/tls-keypair/tls`      | TLS keypair — private key in state → trufflehog        |
-| `manifest` | `registry.terramantle.dev/acme-demo/local-manifest/local` | templated JSON manifest — ordinary data in state      |
-| `echo`     | `registry.terramantle.dev/acme-demo/http-echo/http`       | fetched URL body (egress IP) in state → endpoint scan |
-| `pki`      | `registry.terramantle.dev/acme-demo/three-tier-pki/tls`   | root + intermediate + issuing CA keys in state → scan |
+| Stack | What it builds | Why it exists |
+| --- | --- | --- |
+| `network` | three-tier VPC, two AZs, IGW, route tables, security groups, private Route53 zone, ACM cert | hostname and CIDR extraction from a realistic topology |
+| `data-platform` | per-domain CMKs with rotation, encrypted buckets, Secrets Manager, SecureString SSM | **high-entropy generated** secrets legitimately in state |
+| `event-pipeline` | SNS → SQS fan-out with DLQs, EventBridge, Kinesis → Firehose → S3 | queue policies with scoped principals; many similar resources |
+| `serverless-api` | API Gateway (REST) → Lambda → DynamoDB, five routes via `for_each` | instance-level counting: five routes = five instances of one address |
+| `scanner-edge-cases` | the smallest set of resources producing awkward state shapes | extraction paths that otherwise have no fixture |
+| `insecure-legacy` | **POSITIVE CONTROL** — dead-but-valid credentials, wildcard policies | must trip trufflehog, tfsec, checkov. If it ever comes back clean, the scanners regressed |
+| `hardened-baseline` | **NEGATIVE CONTROL** — everything encrypted, no wildcards, no secrets | must report **zero** findings. Anything reported here is assumed to be a scanner false positive first |
 
-Module sources use the full four-part `host/namespace/name/provider` form and
-pin an example constraint (`version = "~> 1.0"`).
+`insecure-legacy` additionally consumes modules from the Terramantle registry
+(`registry.terramantle.dev/acme-demo/...`), and several stacks pull providers
+from the org-scoped provider registry
+(`acme-demo.registry.terramantle.dev/hashicorp/...`), so the repo exercises
+module download, provider download and state push together.
 
 ```
 .
-├── terramate.tm.hcl          # root config: org slug + the shared HTTP backend generator
-├── .github/
-│   └── workflows/
-│       ├── terramate.yml     # minimal "read this first" example: list + plan all stacks
-│       ├── plan.yml          # PR: tofu plan in changed stacks (read-only)
-│       └── apply.yml         # main: tofu apply in changed stacks (pushes state)
+├── terramate.tm.hcl              # root config: org slug + the shared HTTP backend generator
+├── terramantle.hcl               # repo manifest, written by `terramantle init`
+├── .github/workflows/            # scaffolded CI (see "CI")
 └── stacks/
+    ├── docker-compose.yml        # LocalStack: one container serves every stack
     └── <name>/
-        ├── stack.tm.hcl      # Terramate stack identity (name, description, id)
-        ├── main.tf           # one `module {}` from the registry + outputs
-        └── _backend.tf       # GENERATED by terramate; committed so CI can init
+        ├── stack.tm.hcl          # Terramate stack identity (name, description, id)
+        ├── main.tf               # the resources
+        ├── providers.tf          # aws provider pointed at LocalStack
+        ├── versions.tf           # required_providers
+        └── _backend.tf           # GENERATED by terramate; committed so CI can init
 ```
-
-The directory name is the stack name, and it also becomes the remote-state
-workspace name on Terramantle (`state-sample-<name>`), wired by the generated
-`_backend.tf`.
 
 ## How it works
 
 ### State backend
 
-`terramate.tm.hcl` holds one `generate_hcl "_backend.tf"` block that is emitted
-into **every** stack, building the Terraform `http` backend from the root
-globals (`tm_org`, `backend_host`):
+`terramate.tm.hcl` holds one `generate_hcl "_backend.tf"` block emitted into
+**every** stack, building the Terraform `http` backend from the root globals
+(`tm_org`, `backend_host`, `workspace`):
 
 ```hcl
 terraform {
@@ -79,72 +82,127 @@ terraform {
     address        = "https://registry.terramantle.dev/state/acme-demo/state-sample-<stack>"
     lock_address   = "https://registry.terramantle.dev/state/acme-demo/state-sample-<stack>.lock"
     unlock_address = "https://registry.terramantle.dev/state/acme-demo/state-sample-<stack>.lock"
-    username       = "terramantle-bot"   # ignored by the backend; the JWT is the password
+    username       = "terramantle-bot"   # ignored by the backend; the token is the password
   }
 }
 ```
 
+`lock_address`/`unlock_address` are not decoration. Without them OpenTofu never
+issues `LOCK`, which means concurrent applies do not exclude each other **and**
+the server-side state policy gate — which only runs on `LOCK` — is silently
+skipped.
+
 Run `terramate generate` after editing the root config to refresh every stack's
-committed `_backend.tf` (CI also checks it is up to date). On `apply`, each
-changed stack POSTs a new state serial to its workspace; Terramantle then scans
-that state asynchronously (trufflehog, checkov, trivy, plus endpoint and port
-scans).
+committed `_backend.tf`; CI fails if the committed copy has drifted. On apply,
+each changed stack POSTs a new state serial to its workspace, and Terramantle
+scans that state asynchronously (trufflehog, checkov, trivy, plus endpoint and
+port scans).
 
 ### Change detection
 
-Terramate change detection is git-based, so only touched stacks plan/apply:
+Terramate change detection is git-based, so only touched stacks plan or apply:
 
 ```bash
 terramate list             # all stacks
 terramate list --changed   # only stacks touched since the base branch
 ```
 
+It needs full git history — a shallow clone silently matches nothing, which is
+why CI checks out with `fetch-depth: 0`.
+
+### Why the hostnames look fake
+
+Every hostname in these stacks is under `.test` (RFC 6761, guaranteed never to
+resolve) and every A record points at an RFC1918 literal. That is **load-bearing,
+not cosmetic**: Terramantle's state scanner extracts every hostname it finds in
+a resource attribute, resolves it, and port-scans anything that is not a literal
+private IPv4 address.
+
+An earlier version of `insecure-legacy` interpolated a Slack webhook literal
+into `user_data`. `hooks.slack.com` resolves to a real address, so the fixture
+was pointing Terramantle's port scanner at Slack. The literal is still present
+as a `local` so the *source* scanners fire on it, but it no longer reaches
+state.
+
+If you add a stack: use `.test` or RFC1918 literals only.
+
 ### Authentication (OIDC, no secrets)
 
-The workflows authenticate with GitHub Actions' native **OIDC** token — there
-are no stored client secrets. The org must trust this repo as a subject
-(**Organisation settings → VCS Trust →** `repo:terramantle/state-sample-mono-repo`).
+CI authenticates with the runner's native **OIDC** token — there are no stored
+client secrets. The org must trust this repo as a subject under
+**Organisation settings → VCS Trust**:
 
-The workflow requests an OIDC JWT (`permissions: id-token: write`) with audience
-`https://registry.terramantle.dev` and presents it to the `http` backend over
-plain **HTTP Basic**: the username is fixed in the generated `_backend.tf`
-(`terramantle-bot`, ignored by the backend) and the JWT travels in the password
-via `TF_HTTP_PASSWORD`. The backend inspects the token's issuer and routes a
-GitHub OIDC token to its VCS trust path even when it arrives via Basic, so no
-Bearer header or `-backend-config` is needed. The same token is also set as
-`TF_TOKEN_registry_terramantle_dev`, which OpenTofu sends as a Bearer credential
-to authenticate the **module download** from the registry (a separate request).
-The token is masked in logs.
+```
+repo:terramantle/state-sample-mono-repo
+```
+
+`terramantle trust add` does this from the repo, and `terramantle init` offers
+to do it during scaffolding. Without that entry every call returns 401, and
+nothing in the repo explains why — the missing state is server-side.
+
+The token is minted with audience `https://registry.terramantle.dev` and
+presented to the `http` backend over plain **HTTP Basic**: the username is fixed
+in the generated `_backend.tf` and ignored by the backend, and the token travels
+in the password via `TF_HTTP_PASSWORD`. The backend inspects the token's issuer
+and routes a GitHub OIDC token to its VCS trust path even when it arrives via
+Basic, so no Bearer header or `-backend-config` is needed. The same token is set
+as `TF_TOKEN_registry_terramantle_dev` (module download) and
+`TF_TOKEN_acme__demo_registry_terramantle_dev` (provider download) — note
+Terraform's host encoding, where a hyphen becomes `__`.
+
+`terramantle auth env --terraform` exports all of these in one step, which is
+what CI runs.
 
 ## Prerequisites
 
-- [Terramate](https://terramate.io) (`terramate-io/terramate-action@v2` in CI)
-- Terraform or [OpenTofu](https://opentofu.org) (CI pins OpenTofu `1.9.0`)
-- A Terramantle org and access token, with this repo trusted under **VCS Trust**
-- The consumed modules must already exist in your org's registry (publish them
-  from [`modules-sample-mono-repo`](https://github.com/terramantle/modules-sample-mono-repo) first)
+- [Terramate](https://terramate.io) — CI pins `0.17.3`
+- [OpenTofu](https://opentofu.org) — CI pins `1.13.2`
+- [Docker](https://docs.docker.com/get-docker/) for LocalStack
+- The [`terramantle` CLI](https://github.com/terramantle/terramantle-cli)
+- A Terramantle org, with this repo trusted under **VCS Trust**
 
 ## Getting started
 
-### Local testing (HTTP Basic)
+### Bring up LocalStack
 
-Run a stack by hand with the same Basic auth used by CI. Use either a GitHub
-OIDC token or a personal Terramantle (Zitadel) token from the app's backend
-snippet:
+One container serves every stack. `SERVICES` in
+[`stacks/docker-compose.yml`](stacks/docker-compose.yml) is a **strict
+allowlist** since LocalStack 3 — a stack reaching for a service that is not
+listed fails at call time rather than lazy-loading it.
 
 ```bash
-export TF_HTTP_USERNAME=terramantle-bot
-export TF_HTTP_PASSWORD=<a Terramantle access token>          # expires; re-fetch as needed
-export TF_TOKEN_registry_terramantle_dev=$TF_HTTP_PASSWORD    # for the module download
-cd stacks/<stack>
-tofu init      # OpenTofu fills username/password from the env
+cd stacks
+docker compose up -d        # wait for the healthcheck to go green
+docker compose ps           # healthy = ready
+```
+
+`LOCALSTACK_AUTH_TOKEN` is optional and defaults to empty: the image is the
+community build, which emulates everything these fixtures use. Export it (or
+put it in `stacks/.env`) only if you have a licence and want the Pro services.
+
+### Plan a stack locally
+
+```bash
+eval "$(terramantle auth env --terraform)"   # TF_HTTP_PASSWORD + the TF_TOKEN_* vars
+export TF_HTTP_USERNAME=terramantle-bot      # any value; the backend ignores it
+
+cd stacks/network
+tofu init
 tofu plan
 ```
 
-The OIDC token is short-lived. These stacks apply in seconds so it never
-matters, but for long real-world applies the token can expire mid-apply (after
-the lock is taken). The `apply` workflow mints the token immediately before the
-apply step to maximise the window.
+Or across every changed stack, the way CI does it:
+
+```bash
+terramate run --changed -- tofu init -input=false
+terramate run --changed -- tofu plan -input=false
+```
+
+### Tear down
+
+```bash
+cd stacks && docker compose down -v   # throws the fake account away
+```
 
 ### Forking this repo
 
@@ -156,58 +214,94 @@ globals {
 }
 ```
 
-then run `terramate generate` to refresh the backends, and add your fork as a
-trusted subject under **VCS Trust** (see above).
+then run `terramate generate` to refresh the backends, and trust your fork:
+
+```bash
+terramantle trust add
+```
 
 ## CI
 
-Three GitHub Actions workflows live under [`.github/workflows/`](.github/workflows/):
+CI is **scaffolded**, not hand-written: `terramantle init` emits
+`.github/workflows/terramantle.yml` from `terramantle.hcl`, and
+`terramantle upgrade` re-renders it. Do not hand-edit the workflow — change the
+manifest and re-render, or the next `upgrade` overwrites your edit.
 
-| Workflow                                        | Trigger                     | What it does                                                                             |
-| ----------------------------------------------- | --------------------------- | --------------------------------------------------------------------------------------- |
-| [`terramate.yml`](.github/workflows/terramate.yml) | manual (`workflow_dispatch`) | Minimal "read this first" example: lists every stack and plans all of them.             |
-| [`plan.yml`](.github/workflows/plan.yml)        | pull request → `main`       | Advisory, read-only `tofu plan` in changed stacks only (`-lock=false`, never applies).  |
-| [`apply.yml`](.github/workflows/apply.yml)      | push → `main` / manual      | `tofu apply` in changed stacks; pushes a new state serial and triggers an async scan.   |
+The pipeline:
 
-Both `plan` and `apply` first run `terramate generate --detailed-exit-code` to
-fail if a committed `_backend.tf` drifted from `terramate.tm.hcl`, then mint an
-OIDC token and drive `terramate run --changed`. `apply` sets
-`cancel-in-progress: false` so an apply is never cancelled mid-flight.
+| Stage | Trigger | What it does |
+| --- | --- | --- |
+| `discover` | every run | checks `terramate generate` is current, resolves the change base, emits the changed-stack list |
+| `checks` | every run | `terramate fmt`, `tofu fmt`, tflint |
+| `plan` | every run | one job per changed stack: `tofu plan -out`, uploaded as a short-retention artefact |
+| `apply` | push to `main` | downloads those saved plans and applies **them**, in Terramate's dependency order |
+| `publish` | push to `main` | uploads each stack's `.terraform.lock.hcl` and runs the provider posture gate |
+
+Applying the **saved plan** is the point: the merge does exactly what the pull
+request showed, rather than a fresh plan that may have drifted since review.
+
+> **Plan artefacts are sensitive.** `tofu plan -out` writes the full
+> configuration and every value in cleartext. This repo is public-safe only
+> because LocalStack resources contain nothing real; on a private repo with real
+> state, treat the artefact accordingly.
+
+### Two things this repo still has to fix
+
+Both are caught by `terramantle doctor`, and both make the `publish` stage fail:
+
+1. **`.terraform.lock.hcl` is gitignored** (`.gitignore` line 6), so none are
+   committed. `terramantle state publish` only publishes a workspace that has a
+   committed lock file, so it currently finds nothing — and since 0.9.0 that is
+   an error rather than a silent success. Lock files are meant to be committed:
+   they are what makes `tofu init` select the same provider versions in CI that
+   you used locally.
+2. **The workspace names do not match the directory names.** The root config
+   sets `workspace = "state-sample-${terramate.stack.name}"`, so `network`'s
+   state lives in `state-sample-network` — but `state publish` derives the
+   workspace from the stack **directory**, so it would upload `network`'s lock
+   file to a workspace called `network`. The state and the lock file end up in
+   two different places, and neither call errors. Dropping the prefix
+   (`workspace = terramate.stack.name`) is the fix.
+
+Verify the wiring at any time:
+
+```bash
+terramantle doctor
+```
+
+It checks the scaffold is current, the generated backends are committed, every
+stack has a committed `.terraform.lock.hcl`, each backend address matches its
+directory name, and this repo is trusted by the org.
 
 ### First apply (bootstrap)
 
 `terramate run --changed` diffs against the default branch. On a brand-new repo
-there is no prior commit to diff against, so the first push can apply **nothing**
-(a silent no-op — state never gets created). To initialise every stack's state
-once, run the `apply` workflow manually from the Actions tab with
-**`all_stacks: true`**. After that, normal pushes apply only the stacks that
-changed.
+there is no prior commit to diff against, so the first push selects **nothing**
+and no state is ever created. Run the workflow manually from the Actions tab
+with **`all_stacks: true`** once to initialise every stack. After that, pushes
+apply only what changed.
 
 ### Recovering a stuck lock
 
-If a runner is hard-killed (OOM, infra cancellation, the job timeout), OpenTofu
-never sends `UNLOCK` and the lock persists on the backend. The next apply of that
-stack then fails with `Error acquiring the state lock`, which prints the lock ID.
-Clear it with:
+If a runner is hard-killed (OOM, infra cancellation, job timeout) OpenTofu never
+sends `UNLOCK` and the lock persists. The next apply of that stack fails with
+`Error acquiring the state lock`, printing the lock ID:
 
 ```bash
-# from the stack dir, with Basic auth env vars set
 cd stacks/<stack>
-export TF_HTTP_USERNAME=terramantle-bot TF_HTTP_PASSWORD=<a token>
+eval "$(terramantle auth env --terraform)"
+export TF_HTTP_USERNAME=terramantle-bot
 tofu init
 tofu force-unlock <LOCK_ID>
 ```
 
-or use the Terramantle UI / force-unlock API for the affected workspace
-(`state-sample-<stack>`). Only force-unlock when you are certain no apply is
-actually running.
+or use the Terramantle UI / force-unlock API for the affected workspace. Only
+force-unlock when you are certain no apply is actually running.
 
-> In the Terramantle app, this workflow is documented under **Guides &
-> Integrations → State / VCS**. This README and that guide describe the same flow.
+> In the Terramantle app this flow is documented under **Guides & Integrations →
+> State / VCS**. This README and that guide describe the same thing.
 
 ## License
 
 [MIT](./LICENSE) © Terramantle. Provided **as-is**, without warranty of any kind —
 see the [sample-repository note](#-this-is-a-sample-repository) above.
-</content>
-</invoke>
