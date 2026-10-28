@@ -1,0 +1,4 @@
+# managed by terramantle · template=codeowners · v=1 · do not edit above this line
+# Ownership stub scaffolded by terramantle. Replace the placeholder owner.
+# Docs: https://docs.github.com/articles/about-code-owners
+* @your-org/platform

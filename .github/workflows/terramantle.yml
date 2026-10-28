@@ -1,0 +1,47 @@
+# managed by terramantle · template=github/workspaces · v=1 · do not edit above this line
+#
+# Emitted by `terramantle init` for artefact=workspaces (states) · vcs=github.
+# Publishing a workspace repo uploads each .terraform.lock.hcl to the registry.
+#
+# Required permissions: id-token:write (ambient OIDC → terramantle bearer).
+name: terramantle-workspaces
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - name: Install terramantle
+        run: |
+          curl --proto '=https' --tlsv1.2 -LsSf https://github.com/terramantle/terramantle-cli/releases/latest/download/cli-installer.sh | sh
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - run: terraform init -backend=false
+      - run: terraform fmt -check -recursive
+      - run: terraform validate
+      - run: terramantle lock push --dry-run --fail-on-atrisk
+
+  publish:
+    needs: plan
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - name: Install terramantle
+        run: |
+          curl --proto '=https' --tlsv1.2 -LsSf https://github.com/terramantle/terramantle-cli/releases/latest/download/cli-installer.sh | sh
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - name: Upload lock files for every workspace
+        env:
+          TERRAMANTLE_ORG: acme-demo
+        run: terramantle state publish --ci --fail-on-atrisk

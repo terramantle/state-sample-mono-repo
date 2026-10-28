@@ -1,0 +1,66 @@
+# LocalStack for the tf-tests fixtures, so `tofu apply` has something to talk
+# to instead of a real AWS account. One container serves every workspace.
+#
+#   cp .env.example .env        # then fill in LOCALSTACK_AUTH_TOKEN
+#   docker compose up -d        # wait for the healthcheck to go green
+#   cd serverless-api && tofu init && tofu apply
+#   docker compose down -v      # throws the fake account away
+#
+# See README.md for the workspace layout and what LocalStack will not emulate.
+services:
+  localstack:
+    image: localstack/localstack:stable
+    container_name: tf-tests-localstack
+    ports:
+      - "4566:4566"
+    environment:
+      DEBUG: "0"
+
+      # SERVICES is a STRICT allowlist, not a warm-up hint. Since LocalStack 3
+      # anything absent here is refused at call time with "Service 'x' is not
+      # enabled. Please check your 'SERVICES' configuration variable" - so every
+      # service any workspace touches has to be listed. Dropping the variable
+      # entirely would lazy-load everything on demand, at the cost of a slower
+      # first call per service; it is pinned instead so that a workspace
+      # reaching for an unemulated service fails loudly rather than silently
+      # booting a new emulator.
+      #
+      # Beware: list-shaped calls (describe-db-instances, get-rest-apis) answer
+      # 200 with an empty list even for a disabled service. Only a WRITE proves
+      # a service is really available.
+      #
+      # Every entry below is in LocalStack's community tier, which is what a
+      # free/freemium token covers. Grouped by the workspace that needs it.
+      SERVICES: >-
+        s3,ec2,iam,sts,ssm,logs,cloudwatch,
+        dynamodb,dynamodbstreams,sqs,sns,
+        kms,secretsmanager,acm,
+        lambda,apigateway,
+        route53,
+        events,scheduler,kinesis,firehose,stepfunctions,
+        cloudformation,resource-groups
+
+      EAGER_SERVICE_LOADING: "1"
+
+      # Optional, from .env - only needed for the hosted resource browser.
+      # Absent or empty is fine; `tofu apply` does not need it.
+      LOCALSTACK_AUTH_TOKEN: "${LOCALSTACK_AUTH_TOKEN:-}"
+
+      # Let the hosted console's JS call this container from the browser.
+      EXTRA_CORS_ALLOWED_ORIGINS: "https://app.localstack.cloud"
+    volumes:
+      - localstack-data:/var/lib/localstack
+      # Required by Lambda: LocalStack runs each function in a sibling
+      # container, so it needs to talk to the host's Docker daemon. Without
+      # this mount `aws_lambda_function` creation fails with
+      # "InternalError: Error while creating lambda: Docker not available".
+      - /var/run/docker.sock:/var/run/docker.sock
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:4566/_localstack/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 10s
+
+volumes:
+  localstack-data:
