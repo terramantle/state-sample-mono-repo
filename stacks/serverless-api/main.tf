@@ -133,8 +133,15 @@ resource "aws_iam_role_policy" "lambda" {
 # function
 # ---------------------------------------------------------------------------
 
-# Built from a heredoc rather than committed as a binary zip, so the fixture
-# stays reviewable in a diff.
+# The handler's source is the heredoc below, so it stays reviewable in a diff.
+# The function itself reads the COMMITTED handler.zip, not this data source's
+# output: a data source is read at plan time, on the machine that plans, and the
+# pipeline applies the saved plan on another machine, where the zip it wrote
+# does not exist ("reading ZIP file: no such file or directory").
+#
+# So this block now only rebuilds the zip for comparison. After changing the
+# source, run `tofu plan`, copy .terraform/tmp/handler.zip over handler.zip and
+# commit both; the check below says so when the two differ.
 data "archive_file" "handler" {
   type        = "zip"
   output_path = "${path.module}/.terraform/tmp/handler.zip"
@@ -183,6 +190,13 @@ data "archive_file" "handler" {
   }
 }
 
+check "handler_zip_is_current" {
+  assert {
+    condition     = data.archive_file.handler.output_base64sha256 == filebase64sha256("${path.module}/handler.zip")
+    error_message = "handler.zip was not built from the source in main.tf: copy .terraform/tmp/handler.zip over it and commit."
+  }
+}
+
 # Created before the function so the function does not race it into existence
 # with an infinite retention.
 resource "aws_cloudwatch_log_group" "lambda" {
@@ -198,8 +212,8 @@ resource "aws_lambda_function" "api" {
   timeout       = 10
   memory_size   = 256
 
-  filename         = data.archive_file.handler.output_path
-  source_code_hash = data.archive_file.handler.output_base64sha256
+  filename         = "${path.module}/handler.zip"
+  source_code_hash = filebase64sha256("${path.module}/handler.zip")
 
   environment {
     variables = {
