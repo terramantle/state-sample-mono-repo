@@ -58,3 +58,6 @@ terraform.rc
 tfplan
 tfplan.sha
 .terramantle-ci/
+
+# Local environment files: LOCALSTACK_AUTH_TOKEN for docker compose lives in one.
+.env

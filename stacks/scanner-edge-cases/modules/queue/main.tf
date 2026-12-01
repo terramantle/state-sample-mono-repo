@@ -3,6 +3,8 @@
 # chew on. Deliberately declares the same type/name pair the root uses.
 
 terraform {
+  required_version = ">= 1.6"
+
   required_providers {
     aws = {
       source  = "registry.opentofu.org/hashicorp/aws"

@@ -24,11 +24,15 @@ discovery {
 # editing terramate.tm.hcl and commit the result — CI fails on drift.
 terramate {
   version        = "0.17.3"
-  # An extra prefix is available (workspace_prefix) but redundant here: the
-  # repo slug below already namespaces every workspace.
-  # The repo slug folded into every workspace name, so two repos in one org
-  # cannot collide on a stack called `network`.
-  repo             = "state-sample-mono-repo"
+  # No prefix and no repo slug: each workspace is named by its stack path alone
+  # (`stacks/network`). That is unique only while this is the one repo in the
+  # org with these stack paths; set `repo` if a second one appears.
+  # workspace_prefix = "team-"
+  # repo = "my-repo"
+  # What joins the parts of a workspace name. "/" keeps the repo's layout:
+  # `stacks/network`, not `stacks-network`. Every run of other characters in a
+  # stack path becomes the separator, a hyphen included.
+  workspace_separator = "/"
 }
 
 ci {
@@ -45,4 +49,9 @@ ci {
   runner         = "ubuntu-latest"
   pr_comment     = true
   change_base    = "auto"
+  # Run from the repo root before OpenTofu in every job that plans or applies:
+  # whatever the stacks need running first, such as an emulator.
+  setup          = "docker compose -f stacks/docker-compose.yml up -d --wait"
+  # CI secrets the setup command reads from its environment.
+  setup_secrets  = ["LOCALSTACK_AUTH_TOKEN"]
 }

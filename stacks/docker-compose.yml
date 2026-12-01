@@ -42,8 +42,10 @@ services:
 
       EAGER_SERVICE_LOADING: "1"
 
-      # Optional, from .env - only needed for the hosted resource browser.
-      # Absent or empty is fine; `tofu apply` does not need it.
+      # Required: this image exits at start-up without a token. A free account's
+      # is enough. It comes from the environment or stacks/.env (gitignored)
+      # locally, and from the LOCALSTACK_AUTH_TOKEN repository secret in CI.
+      # Never write it here.
       LOCALSTACK_AUTH_TOKEN: "${LOCALSTACK_AUTH_TOKEN:-}"
 
       # Let the hosted console's JS call this container from the browser.

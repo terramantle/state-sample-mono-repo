@@ -81,9 +81,9 @@ module download, provider download and state push together.
 ```hcl
 terraform {
   backend "http" {
-    address        = "https://registry.terramantle.dev/state/acme-demo/state-sample-mono-repo-stacks-<stack>"
-    lock_address   = "https://registry.terramantle.dev/state/acme-demo/state-sample-mono-repo-stacks-<stack>.lock"
-    unlock_address = "https://registry.terramantle.dev/state/acme-demo/state-sample-mono-repo-stacks-<stack>.lock"
+    address        = "https://registry.terramantle.dev/state/acme-demo/stacks/<stack>"
+    lock_address   = "https://registry.terramantle.dev/state/acme-demo/stacks/<stack>.lock"
+    unlock_address = "https://registry.terramantle.dev/state/acme-demo/stacks/<stack>.lock"
     username       = "terramantle-ci"    # ignored by the backend; the token is the password
   }
 }
@@ -94,16 +94,19 @@ issues `LOCK`, which means concurrent applies do not exclude each other **and**
 the server-side state policy gate — which only runs on `LOCK` — is silently
 skipped.
 
-The workspace name is the **repo slug plus the stack's path**, lowercased and
-slugified — `stacks/network` in this repo becomes
-`state-sample-mono-repo-stacks-network`. Qualifying by both is what keeps a
-shared org collision-free: two repos can each have a `network` stack, and two
-stacks in one repo can share a basename under different directories, without
-either silently overwriting the other's state.
+The workspace name is the **stack's path**, lowercased, with `/` as the
+separator: `stacks/network` is the workspace `stacks/network`. Every run of
+other characters becomes the separator too, a hyphen included, so
+`stacks/data-platform` is the workspace `stacks/data/platform`. Using the path
+keeps two stacks with the same basename under different directories apart.
+There is no repo slug in the name, so it is unique only while this is the one
+repo in the org with these stack paths; set `terramate.repo` if a second one
+appears.
 
-Both parts come from [`terramantle.hcl`](terramantle.hcl) —
-`terramate.repo` and the optional `terramate.workspace_prefix` — not from
-hand-editing `terramate.tm.hcl`, which `terramantle upgrade` regenerates.
+The shape comes from [`terramantle.hcl`](terramantle.hcl) —
+`terramate.workspace_separator`, and the optional `terramate.repo` and
+`terramate.workspace_prefix` — not from hand-editing `terramate.tm.hcl`, which
+`terramantle upgrade` regenerates.
 `terramantle state publish` reads the workspace back out of the generated
 `address`, so however you name them, the lock file and the state agree.
 
@@ -191,9 +194,15 @@ docker compose up -d        # wait for the healthcheck to go green
 docker compose ps           # healthy = ready
 ```
 
-`LOCALSTACK_AUTH_TOKEN` is optional and defaults to empty: the image is the
-community build, which emulates everything these fixtures use. Export it (or
-put it in `stacks/.env`) only if you have a licence and want the Pro services.
+`LOCALSTACK_AUTH_TOKEN` is **required**: `localstack/localstack:stable` exits at
+start-up without one ("LocalStack pro features can only be used with a valid
+license"). A free account's token is enough — it licenses the community
+services, which is everything these fixtures use. Export it, or put it in
+`stacks/.env`, which is gitignored; do not write it into the compose file.
+
+LocalStack keeps everything in memory. On the free licence `PERSISTENCE=1`
+writes nothing to disk, so `docker compose down` or a restart is a new, empty
+account, and the next plan shows every resource in state as gone.
 
 ### Run the pipeline locally
 
@@ -223,8 +232,12 @@ Two deliberate differences from CI, both noted in the Makefile:
   or uncommitted files. That is right for a pipeline, which must act on exactly
   what was reviewed, but it makes local iteration impossible — editing a stack
   is the whole point. `SAFEGUARDS=1` restores the CI behaviour.
-- **LocalStack.** CI never needs it: a plan does not call the provider's apply
-  path. `make apply` does.
+- **LocalStack.** Locally it is the one long-running container from `make up`.
+  CI starts its own in every plan and apply job (`ci.setup` in
+  `terramantle.hcl`), and each of those starts empty — so a CI plan over
+  existing state reads as "every resource was deleted outside OpenTofu, create
+  it again", and a CI apply rewrites the state with the new container's ids.
+  Your local container then no longer matches that state, and the reverse.
 
 ### Plan a stack locally
 
@@ -279,17 +292,20 @@ The pipeline:
 | --- | --- | --- |
 | `discover` | every run | checks `terramate generate` is current, resolves the change base, emits the changed-stack list |
 | `checks` | every run | `terramate fmt`, `tofu fmt`, tflint |
-| `plan` | every run | one job per changed stack: `tofu plan -out`, uploaded as a short-retention artefact |
-| `apply` | push to `main` | downloads those saved plans and applies **them**, in Terramate's dependency order |
+| `plan` | every run | one job per changed stack: starts LocalStack, `tofu plan -out`, then `terramantle plan push` to the workspace's plan gate — with `--ref pr-<n>` on a pull request (review only), with no ref on `main` (the plan that gates the apply) |
+| `apply` | push to `main` | `terramantle plan pull --expect-sha` fetches each gated plan back, pinned to the digest the plan job recorded, and applies **those bytes** in Terramate's dependency order |
 | `publish` | push to `main` | uploads each stack's `.terraform.lock.hcl` and runs the provider posture gate |
 
-Applying the **saved plan** is the point: the merge does exactly what the pull
-request showed, rather than a fresh plan that may have drifted since review.
+Applying the **saved plan** is the point: the apply does exactly what the gate
+judged, rather than a fresh plan that may differ. The plan file never becomes a
+CI artefact. It holds the full configuration and every value in cleartext, so
+it is stored where the state is, behind the same access; only its digest
+travels between jobs. In the portal each plan shows the commit and the pipeline
+run that pushed it, and is marked applied once the apply has written its state.
 
-> **Plan artefacts are sensitive.** `tofu plan -out` writes the full
-> configuration and every value in cleartext. This repo is public-safe only
-> because LocalStack resources contain nothing real; on a private repo with real
-> state, treat the artefact accordingly.
+The pipeline needs one repository secret, `LOCALSTACK_AUTH_TOKEN` (Settings →
+Secrets and variables → Actions), which `ci.setup_secrets` hands to the step
+that starts LocalStack. Terramantle itself still needs none: that is OIDC.
 
 Everything above runs locally through the [`Makefile`](Makefile) — `make ci`
 is the pull-request gate set, `make apply` the merge step.

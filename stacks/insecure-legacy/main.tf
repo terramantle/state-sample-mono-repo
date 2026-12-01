@@ -70,11 +70,14 @@ locals {
 
   # Source-scanner bait only. Deliberately NOT referenced by any resource, so
   # it never lands in state - see the header.
+  # tflint-ignore: terraform_unused_declarations
   slack_webhook = "https://hooks.slack.com/services/T00000000/B00000000/XXXXXXXXXXXXXXXXXXXXXXXX"
 
   # example.com subdomains do not resolve, so this one is safe to put in state.
   database_url = "postgres://terramantle:hunter2@db.internal.example.com:5432/appdb?sslmode=disable"
 
+  # Bait for the source scanner, like slack_webhook above: declared, never used.
+  # tflint-ignore: terraform_unused_declarations
   private_key = <<-EOT
     -----BEGIN RSA PRIVATE KEY-----
     MIIBOgIBAAJBAK5n7YgVsPGVRpRpvFRsLJ0PmHCqNkBpUfkCt0dI2JQbQFyT9mWv

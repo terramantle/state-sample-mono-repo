@@ -125,7 +125,8 @@ resource "random_string" "fake_pat" {
 }
 
 # The parameter above, read back. Its `value` lands in state under a data
-# resource with mode = "data".
+# resource with mode = "data". Nothing reads it: being in state is the point.
+# tflint-ignore: terraform_unused_declarations
 data "aws_ssm_parameter" "leaked_dsn" {
   name = aws_ssm_parameter.tenant_dsn["acme.co"].name
 
@@ -134,6 +135,8 @@ data "aws_ssm_parameter" "leaked_dsn" {
 
 # A policy document rendered into state, carrying a dead credential in a
 # condition value - secret-shaped text inside a data source's JSON attribute.
+# Nothing reads it either.
+# tflint-ignore: terraform_unused_declarations
 data "aws_iam_policy_document" "with_secret" {
   statement {
     sid       = "AllowWithToken"
