@@ -58,7 +58,11 @@ services:
       # "InternalError: Error while creating lambda: Docker not available".
       - /var/run/docker.sock:/var/run/docker.sock
     healthcheck:
-      test: ["CMD", "curl", "-sf", "http://localhost:4566/_localstack/health"]
+      # python3, not curl: the image stopped shipping curl (gone by 2026.11.1), and
+      # a healthcheck whose command is missing reports "unhealthy" for a container
+      # that is running fine. LocalStack is a Python program, so python3 is always
+      # there.
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:4566/_localstack/health', timeout=4)"]
       interval: 5s
       timeout: 5s
       retries: 24

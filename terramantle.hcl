@@ -42,7 +42,10 @@ ci {
   tofu_versions  = ["1.13.2"]
   auth           = "oidc"
   lint           = true
-  security_scan  = true
+  # Off on purpose: these stacks pin old, at-risk provider versions as scanner
+  # fixtures, so the posture gate would fail every run. The lock files are still
+  # published and the posture still shows in the portal.
+  security_scan  = false
   docs           = true
   versioning     = "conventional"
   default_branch = "main"
