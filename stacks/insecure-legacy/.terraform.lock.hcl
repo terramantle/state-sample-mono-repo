@@ -5,7 +5,9 @@ provider "acme-demo.registry.terramantle.dev/hashicorp/random" {
   version     = "3.9.1"
   constraints = "~> 3.9"
   hashes = [
+    "h1:2W2BfyxJVYvhidZRMBH2my7ARprYRQqaiABVwhAciq8=",
     "h1:S4Ev2eMDR0Adxbw+hVqEn+ZwL9C+a59xtFqbDfto1zI=",
+    "h1:Yz5lU9n424cWo2sI81EkBXiYzcTQpzKAONM0qtXid+E=",
     "h1:i42YhzUc4D3tCm6OvBkQnPxbl+Sk0N9aO9n5sMIyDjw=",
     "zh:205921e26159d200e9e96b681c47c266aaf3d6cd26d91f5d299864f18260a92d",
     "zh:382bf0063743ec1145894d6c7c69a0d71fb975ef982bfc7ab4771a20bfbdf5bf",
@@ -19,7 +21,10 @@ provider "acme-demo.registry.terramantle.dev/hashicorp/tls" {
   version     = "4.4.1"
   constraints = ">= 4.0.0"
   hashes = [
+    "h1:KZlBrZCoA2VYIvksx+Fv7SnIsxxjH168HaEjj/oZsOs=",
     "h1:cMA9iQud2xUCGx9rLKE2qKEJTrVOySNptklA4nVHIZ4=",
+    "h1:m9y2nqm0RIJKP8eBX/6llbwTg+qdzn6fADYqwlFW3+E=",
+    "h1:nWOaC/bmLF+ST3YmeIDeXyn4lpYHvPArFvHo68LC5Bs=",
     "zh:223174c2da7fdff6ce576281f7c997e46968d10143be19739dcea2dbc77644ca",
     "zh:34d2412eabc4785039250c09a9a93ec6145d46f7744538999fac75a3a1cacf7f",
     "zh:3a5236f12805d4db65efebeb1dc0e533c768492264fd633c4199fce717725ffa",
