@@ -51,7 +51,8 @@ ci {
   change_base    = "auto"
   # Run from the repo root before OpenTofu in every job that plans or applies:
   # whatever the stacks need running first, such as an emulator.
-  setup          = "docker compose -f stacks/docker-compose.yml up -d --wait"
+  # A container that will not start says why only in its own log, so print it.
+  setup          = "docker compose -f stacks/docker-compose.yml up -d --wait || { docker compose -f stacks/docker-compose.yml logs --tail 80; exit 1; }"
   # CI secrets the setup command reads from its environment.
   setup_secrets  = ["LOCALSTACK_AUTH_TOKEN"]
 }
